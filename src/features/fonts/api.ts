@@ -24,10 +24,20 @@ export interface FontFaceInfo {
   version: string;
   /** Designer, else the foundry. */
   designer: string;
+  /** What the file says about its rights ("" when it says nothing): its own text, not a check of the licence. */
+  copyright: string;
+  license: string;
+  /** Web addresses the file gives (http / https only, "" when none): the licence's, and the foundry's or designer's. */
+  licenseUrl: string;
+  url: string;
   /** Variation axes; empty unless it is a variable font. */
   axes: FontAxis[];
   /** Named styles of a variable font ("Thin", "Bold", ...). */
   instances: string[];
+  /** OpenType layout features the filter knows (FONT_OPENTYPE keys). */
+  opentype: string[];
+  /** Every feature tag the font offers ("kern", "liga", "ss01" ...), sorted. */
+  featureTags: string[];
 }
 
 /** What the list layout shows for a font. */
@@ -70,6 +80,8 @@ export interface SystemFont {
   features: string[];
   /** Variation axes (FONT_AXES keys), empty unless variable. */
   axes: string[];
+  /** OpenType layout features (FONT_OPENTYPE keys). */
+  opentype: string[];
 }
 
 /** Installed fonts on the font shelf (src-tauri/src/fonts/commands.rs `SystemTray`). */
@@ -85,6 +97,12 @@ export const fontApi = {
   info: (id: string, face: number) => invoke<FontInfo>("font_info", { id, face }),
   /** Names and details of every font in the file, without the characters. */
   faces: (id: string) => invoke<FontFaceInfo[]>("font_faces", { id }),
+  /**
+   * Opens in the browser the web address font `face` gives for its licence or its foundry.
+   * Rust reads the address from the file again and only opens http / https.
+   */
+  openLink: (id: string, face: number, kind: "license" | "site") =>
+    invoke<void>("open_font_link", { id, face, kind }),
   /** One font of the file as plain OpenType data, for `new FontFace()`. */
   data: (id: string, face: number) => invoke<ArrayBuffer>("font_data", { id, face }),
   listPreview: (id: string) => invoke<FontListPreview>("font_list_preview", { id }),

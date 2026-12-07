@@ -10,7 +10,7 @@ use crate::search;
 
 pub type DbResult<T> = rusqlite::Result<T>;
 
-const SCHEMA_VERSION: i32 = 3;
+const SCHEMA_VERSION: i32 = 4;
 
 pub fn now_ms() -> i64 {
     SystemTime::now()
@@ -165,6 +165,16 @@ pub fn migrate(conn: &Connection) -> DbResult<()> {
         }
         Ok(())
     })?;
+    // 4: the OpenType layout features of each font (`fonts::OPENTYPE`; a NULL one is read again).
+    step(4, &|c| {
+        let has: bool = c
+            .prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'font_opentype'")?
+            .exists([])?;
+        if !has {
+            c.execute_batch("ALTER TABLE items ADD COLUMN font_opentype TEXT")?;
+        }
+        Ok(())
+    })?;
     // New steps go above; the last one must be SCHEMA_VERSION.
     debug_assert!(
         conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))? >= SCHEMA_VERSION,
@@ -261,6 +271,8 @@ pub struct Filter {
     pub font_features: Vec<String>,
     /// Variable fonts with any of these axes (`fonts::AXES`).
     pub font_axes: Vec<String>,
+    /// Fonts offering any of these OpenType layout features (`fonts::OPENTYPE` keys).
+    pub font_opentype: Vec<String>,
     /// Fonts of families with this many styles (`FONT_STYLES`): "1", "2-3", "4-8", "9+", or
     /// "wide" (the family runs from light to bold).
     pub font_styles: Vec<String>,
@@ -468,6 +480,14 @@ fn font_axis_term(k: &str) -> String {
     format!("instr(',' || IFNULL(items.font_axes, '') || ',', ',{k},') > 0")
 }
 
+/// SQL: the font offers the OpenType feature (an argument `?`, matched as a whole word).
+const FONT_OPENTYPE_WHERE: &str = "instr(',' || IFNULL(items.font_opentype, '') || ',', ',' || ? || ',') > 0";
+
+/// SQL: the font offers the OpenType feature `k` (a key of `fonts::OPENTYPE`).
+fn font_opentype_term(k: &str) -> String {
+    format!("instr(',' || IFNULL(items.font_opentype, '') || ',', ',{k},') > 0")
+}
+
 /// SQL: the font has the feature (an argument `?`, matched as a whole word).
 const FONT_FEATURE_WHERE: &str = "instr(',' || IFNULL(items.font_features, '') || ',', ',' || ? || ',') > 0";
 
@@ -533,6 +553,11 @@ fn push_rule(rule: &Rule, wheres: &mut Vec<String>, args: &mut Vec<Box<dyn ToSql
         let has: Vec<&str> = f.font_axes.iter().map(|_| FONT_AXIS_WHERE).collect();
         wheres.push(format!("({})", has.join(" OR ")));
         args.extend(f.font_axes.iter().map(|v| Box::new(v.clone()) as Box<dyn ToSql>));
+    }
+    if !f.font_opentype.is_empty() {
+        let has: Vec<&str> = f.font_opentype.iter().map(|_| FONT_OPENTYPE_WHERE).collect();
+        wheres.push(format!("({})", has.join(" OR ")));
+        args.extend(f.font_opentype.iter().map(|v| Box::new(v.clone()) as Box<dyn ToSql>));
     }
     if !f.font_chars.trim().is_empty() {
         wheres.push("covers(items.font_chars, ?)".into());
@@ -687,6 +712,8 @@ pub struct Facets {
     /// ... by variation axis (`fonts::AXES`) and by family size (`FONT_STYLES`).
     pub font_axes: BTreeMap<String, i64>,
     pub font_styles: BTreeMap<String, i64>,
+    /// ... and by OpenType layout feature (`fonts::OPENTYPE`).
+    pub font_opentype: BTreeMap<String, i64>,
 }
 
 pub fn facet_counts(conn: &Connection, q: &ItemQuery) -> DbResult<Facets> {
@@ -753,13 +780,19 @@ pub fn facet_counts(conn: &Connection, q: &ItemQuery) -> DbResult<Facets> {
     f.font_axes = sums(&axes)?;
     let styles: Vec<(String, String)> = FONT_STYLES.iter().map(|k| (k.to_string(), font_styles_where(k))).collect();
     f.font_styles = sums(&styles)?;
+    let opentype: Vec<(String, String)> =
+        crate::fonts::OPENTYPE.iter().map(|(k, _)| (k.to_string(), font_opentype_term(k))).collect();
+    f.font_opentype = sums(&opentype)?;
     Ok(f)
 }
 
 /// Fonts whose details haven't been read yet, trash included: (id, file name, extension).
 pub fn missing_font_meta(conn: &Connection) -> DbResult<Vec<(String, String, String)>> {
     let mut stmt =
-        conn.prepare("SELECT id, file_name, lower(ext) FROM items WHERE font_script IS NULL OR font_features IS NULL OR font_axes IS NULL OR font_chars IS NULL")?;
+        conn.prepare(
+            "SELECT id, file_name, lower(ext) FROM items WHERE font_script IS NULL OR font_features IS NULL
+               OR font_axes IS NULL OR font_chars IS NULL OR font_opentype IS NULL",
+        )?;
     let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     rows.collect()
 }
@@ -769,7 +802,8 @@ pub fn set_font_meta(conn: &mut Connection, metas: &[(String, crate::fonts::Font
     {
         let mut stmt = tx.prepare(
             "UPDATE items SET font_family = ?2, font_weight = ?3, font_script = ?4, font_category = ?5,
-               font_weight_min = ?6, font_weight_max = ?7, font_features = ?8, font_ps_name = ?9, font_axes = ?10, font_chars = ?11 WHERE id = ?1",
+               font_weight_min = ?6, font_weight_max = ?7, font_features = ?8, font_ps_name = ?9, font_axes = ?10, font_chars = ?11,
+               font_opentype = ?12 WHERE id = ?1",
         )?;
         for (id, m) in metas {
             stmt.execute(params![
@@ -783,7 +817,8 @@ pub fn set_font_meta(conn: &mut Connection, metas: &[(String, crate::fonts::Font
                 m.features_text(),
                 m.ps_name,
                 m.axes_text(),
-                m.coverage
+                m.coverage,
+                m.opentype_text()
             ])?;
         }
     }
@@ -837,8 +872,8 @@ pub fn insert_item(tx: &Transaction, it: &NewItem, imported_at: i64) -> DbResult
     tx.execute(
         "INSERT INTO items (id, name, file_name, ext, size, hash, thumb, imported_at,
            font_family, font_weight, font_script, font_category, font_weight_min, font_weight_max, font_features,
-           font_ps_name, font_axes, font_chars)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+           font_ps_name, font_axes, font_chars, font_opentype)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
         params![
             it.id,
             it.name,
@@ -857,7 +892,8 @@ pub fn insert_item(tx: &Transaction, it: &NewItem, imported_at: i64) -> DbResult
             f.features_text(),
             f.ps_name,
             f.axes_text(),
-            f.coverage
+            f.coverage,
+            f.opentype_text()
         ],
     )?;
     Ok(())

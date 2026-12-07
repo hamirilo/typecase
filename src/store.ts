@@ -442,6 +442,7 @@ export function activeConditions(s: {
     (f.fontFeatures.length ? 1 : 0) +
     (f.fontAxes.length ? 1 : 0) +
     (f.fontStyles.length ? 1 : 0) +
+    (f.fontOpentype.length ? 1 : 0) +
     (f.fontChars.trim() ? 1 : 0) +
     (f.exts.length ? 1 : 0) +
     (f.importedAfter != null || f.importedBefore != null ? 1 : 0) +
@@ -557,6 +558,7 @@ export type ConditionKey =
   | "fontFeatures"
   | "fontAxes"
   | "fontStyles"
+  | "fontOpentype"
   | "fontChars";
 
 /** What clearing each condition sets. */
@@ -572,6 +574,7 @@ export const CLEARED: Record<ConditionKey, { minRating?: 0; tagFilter?: number[]
   fontFeatures: { filter: { fontFeatures: [] } },
   fontAxes: { filter: { fontAxes: [] } },
   fontStyles: { filter: { fontStyles: [] } },
+  fontOpentype: { filter: { fontOpentype: [] } },
   fontChars: { filter: { fontChars: "" } },
 };
 

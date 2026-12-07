@@ -309,6 +309,7 @@ mod tests {
                 category: None,
                 features: vec![],
                 axes: vec![],
+                opentype: vec![],
                 coverage: vec![],
                 ps_name: String::new(),
             },

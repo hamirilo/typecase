@@ -138,6 +138,7 @@ pub fn run() {
             open_release_page,
             fonts::commands::font_info,
             fonts::commands::font_faces,
+            fonts::commands::open_font_link,
             fonts::commands::font_list_preview,
             fonts::commands::index_fonts,
             fonts::commands::set_font_category,

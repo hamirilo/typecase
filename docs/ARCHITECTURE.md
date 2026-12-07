@@ -27,7 +27,8 @@ Typecase は Stockroom（hamirilo/stockroom）のフォントのモードを、�
 
 ## DB
 
-`src-tauri/src/db.rs`。`SCHEMA_VERSION` は 1 で、`migrate` の手順は最初の 1 つだけ（テーブルをすべて作る）。
+`src-tauri/src/db.rs`。`SCHEMA_VERSION` は 4。`migrate` の手順は、1（テーブルをすべて作る）、2（`items.font_axes`）、3（`items.font_chars`）、4（`items.font_opentype`）。
+2〜4 で足した列は NULL が「まだ読んでいない」で、次の起動でそのフォントを読み直す（`missing_font_meta`）。
 列を足すときは手順を 1 つ足し、`SCHEMA_VERSION` を上げる。どの手順も、もう一度走らせても壊れないように書く（古い版で開くと `user_version` が下がることがあるため）。
 Stockroom のライブラリとは互換性がない。`images/` のあるフォルダ（Stockroom のライブラリ）は `Library::open` で断る。
 

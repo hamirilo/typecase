@@ -17,6 +17,7 @@ fn meta(ps: &str) -> crate::fonts::FontMeta {
         category: None,
         features: vec![],
         axes: vec![],
+        opentype: vec![],
         coverage: vec![],
         ps_name: ps.into(),
     }
@@ -598,6 +599,78 @@ fn fonts_without_axes_are_read_again() {
     assert!(missing_font_meta(&conn).unwrap().is_empty());
     let axes: String = conn.query_row("SELECT font_axes FROM items WHERE id = 'a'", [], |r| r.get(0)).unwrap();
     assert_eq!(axes, "wght");
+}
+
+/// OpenType in the filter row: fonts offering any of the features picked, counted per feature.
+#[test]
+fn opentype_filter() {
+    let mut conn = mem();
+    for (id, opentype, at) in [("a", "smcp,onum", 1), ("b", "liga", 2), ("c", "", 3), ("d", "palt,vert", 4)] {
+        add(&mut conn, id, &format!("{id}.ttf"), at);
+        conn.execute(
+            "UPDATE items SET font_script = 'latin', font_features = '', font_opentype = ?2 WHERE id = ?1",
+            params![id, opentype],
+        )
+        .unwrap();
+    }
+    let find = |conn: &Connection, keys: &[&str]| {
+        let mut query = q(View::All);
+        query.filter.font_opentype = keys.iter().map(|k| k.to_string()).collect();
+        ids(query_items(conn, &query).unwrap())
+    };
+    assert_eq!(find(&conn, &["smcp"]), s(&["a"]));
+    assert_eq!(find(&conn, &["onum", "palt"]), s(&["a", "d"]), "any of");
+    assert!(find(&conn, &["tnum"]).is_empty());
+    assert!(find(&conn, &["smc"]).is_empty(), "whole words");
+    assert_eq!(find(&conn, &[]).len(), 4, "nothing picked: every font");
+
+    let facets = facet_counts(&conn, &q(View::All)).unwrap();
+    assert_eq!(
+        facets.font_opentype,
+        ["smcp", "onum", "liga", "palt", "vert"].iter().map(|k| (k.to_string(), 1)).collect::<BTreeMap<_, _>>()
+    );
+    // A saved rule keeps the condition; one saved before it existed reads as "none picked".
+    let rule: Rule = serde_json::from_str(r#"{"filter":{"fontOpentype":["smcp"]}}"#).unwrap();
+    assert_eq!(rule.filter.font_opentype, ["smcp"]);
+    let old: Rule = serde_json::from_str(r#"{"filter":{"fontAxes":["wght"]}}"#).unwrap();
+    assert!(old.filter.font_opentype.is_empty());
+}
+
+/// Libraries from before the OpenType features were stored have them NULL: those fonts are read again.
+#[test]
+fn fonts_without_opentype_are_read_again() {
+    let mut conn = mem();
+    add(&mut conn, "a", "a.ttf", 1);
+    conn.execute("UPDATE items SET font_script = 'latin', font_opentype = NULL WHERE id = 'a'", []).unwrap();
+    assert_eq!(missing_font_meta(&conn).unwrap().len(), 1);
+    let mut m = meta("ps-a");
+    m.opentype = vec!["smcp", "sset"];
+    set_font_meta(&mut conn, &[("a".to_string(), m)]).unwrap();
+    assert!(missing_font_meta(&conn).unwrap().is_empty());
+    let stored: String = conn.query_row("SELECT font_opentype FROM items WHERE id = 'a'", [], |r| r.get(0)).unwrap();
+    assert_eq!(stored, "smcp,sset");
+}
+
+/// A library made by a version without the column gets it, and its fonts are read again.
+#[test]
+fn migration_adds_the_opentype_column() {
+    let conn = Connection::open_in_memory().unwrap();
+    migrate(&conn).unwrap();
+    conn.execute_batch("ALTER TABLE items DROP COLUMN font_opentype; PRAGMA user_version = 3;").unwrap();
+    conn.execute(
+        "INSERT INTO items (id, name, file_name, ext, size, hash, thumb, imported_at, font_script, font_features,
+           font_axes, font_chars) VALUES ('a', 'a', 'a.ttf', 'ttf', 1, 'h', 'a.png', 1, 'latin', '', '', x'')",
+        [],
+    )
+    .unwrap();
+    migrate(&conn).unwrap();
+    let v: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(v, SCHEMA_VERSION);
+    assert_eq!(missing_font_meta(&conn).unwrap().len(), 1, "read again for its OpenType features");
+    // Running it again (a library an older version lowered the number of) changes nothing.
+    conn.pragma_update(None, "user_version", 3).unwrap();
+    migrate(&conn).unwrap();
+    assert_eq!(missing_font_meta(&conn).unwrap().len(), 1);
 }
 
 /// A writing system or a typeface style opened as a place (the sidebar's 言語 / 書体).

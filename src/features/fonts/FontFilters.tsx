@@ -1,5 +1,5 @@
 // The fonts' conditions in the filter row (docs/NAVIGATION.md): writing
-// system, typeface style, weight and features. Within one the values picked
+// system, typeface style, weight, features, axes and OpenType features. Within one the values picked
 // are "any of"; with the other conditions, "all of". The counts are with the
 // other conditions on (`useFacets`).
 // FilterRow supplies the button and menu chrome and renders these: the import
@@ -10,6 +10,7 @@ import {
   FONT_AXES,
   FONT_CATEGORIES,
   FONT_FEATURES,
+  FONT_OPENTYPE,
   FONT_SCRIPTS,
   FONT_STYLES,
   FONT_WEIGHTS,
@@ -18,12 +19,21 @@ import {
 } from "../../lib/api";
 import { CLEARED, useStore, type ConditionKey } from "../../store";
 
-type FontKey = "fontScripts" | "fontCategories" | "fontWeights" | "fontStyles" | "fontFeatures" | "fontAxes";
+type FontKey =
+  | "fontScripts"
+  | "fontCategories"
+  | "fontWeights"
+  | "fontStyles"
+  | "fontFeatures"
+  | "fontAxes"
+  | "fontOpentype";
 
 const CONDITIONS: {
   key: FontKey & ConditionKey;
   label: string;
   values: { key: string; label: string; names?: string }[];
+  /** A note under the menu's values, where what is counted needs saying. */
+  note?: string;
 }[] = [
   { key: "fontScripts", label: "言語", values: FONT_SCRIPTS },
   { key: "fontCategories", label: "書体", values: FONT_CATEGORIES },
@@ -31,6 +41,12 @@ const CONDITIONS: {
   { key: "fontStyles", label: "スタイル数", values: FONT_STYLES },
   { key: "fontFeatures", label: "特徴", values: FONT_FEATURES },
   { key: "fontAxes", label: "軸", values: FONT_AXES },
+  {
+    key: "fontOpentype",
+    label: "OpenType",
+    values: FONT_OPENTYPE,
+    note: "その機能に切り替えられるフォントです。初めからその字形のフォント（数字がもともと等幅など）は数えません。",
+  },
 ];
 
 /**
@@ -161,6 +177,7 @@ function FontMenu({
           {v.names && <span className="text-dim">{v.names}</span>}
         </Option>
       ))}
+      {condition.note && <p className="mt-1 border-t border-line px-2 pt-2 pb-1 text-dim">{condition.note}</p>}
     </>
   );
 }

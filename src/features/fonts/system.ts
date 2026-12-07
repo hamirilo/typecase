@@ -91,6 +91,7 @@ function styleKeys(f: SystemFont, fam: Families): string[] {
 }
 
 const axesOf = (f: SystemFont) => f.axes ?? [];
+const opentypeOf = (f: SystemFont) => f.opentype ?? [];
 
 const inWeight = (f: SystemFont, key: string) => {
   const r = WEIGHT_RANGES[key];
@@ -122,6 +123,7 @@ type Condition =
   | "fontStyles"
   | "fontFeatures"
   | "fontAxes"
+  | "fontOpentype"
   | "exts";
 
 /** Whether `f` meets the query's conditions, `without` one of them (for that condition's counts). */
@@ -139,6 +141,7 @@ function matches(f: SystemFont, q: ItemQuery, fam: Families, without?: Condition
   if (on("fontStyles") && c.fontStyles.length && !c.fontStyles.some((k) => styleKeys(f, fam).includes(k))) return false;
   if (on("fontFeatures") && c.fontFeatures.length && !c.fontFeatures.some((k) => f.features.includes(k))) return false;
   if (on("fontAxes") && c.fontAxes.length && !c.fontAxes.some((k) => axesOf(f).includes(k))) return false;
+  if (on("fontOpentype") && c.fontOpentype.length && !c.fontOpentype.some((k) => opentypeOf(f).includes(k))) return false;
   if (on("exts") && c.exts.length && !c.exts.includes(f.ext)) return false;
   if ((c.minSize != null && f.size < c.minSize) || (c.maxSize != null && f.size > c.maxSize)) return false;
   return true;
@@ -194,6 +197,7 @@ export async function systemFacetCounts(q: ItemQuery): Promise<Facets> {
     fontFeatures: count("fontFeatures", (f) => f.features),
     fontAxes: count("fontAxes", axesOf),
     fontStyles: count("fontStyles", (f) => styleKeys(f, fam)),
+    fontOpentype: count("fontOpentype", opentypeOf),
   };
 }
 
@@ -229,6 +233,7 @@ function unavailableItem(id: string, name: string): Item {
       category: null,
       features: [],
       axes: [],
+      opentype: [],
     }),
     fontScript: null,
     unavailable: true,

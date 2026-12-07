@@ -112,6 +112,23 @@ export const FONT_AXES: { key: string; label: string; tag?: string }[] = [
   { key: "other", label: "そのほかの軸" },
 ];
 
+/**
+ * OpenType layout features a font offers (fonts.rs `OPENTYPE`); `names` are the feature tags.
+ * What the font can be switched to, not how it looks by default.
+ */
+export const FONT_OPENTYPE: { key: string; label: string; names: string }[] = [
+  { key: "smcp", label: "スモールキャップ", names: "smcp" },
+  { key: "onum", label: "オールドスタイル数字", names: "onum" },
+  { key: "tnum", label: "等幅数字", names: "tnum" },
+  { key: "frac", label: "分数", names: "frac" },
+  { key: "liga", label: "合字", names: "liga・dlig" },
+  { key: "swsh", label: "スワッシュ", names: "swsh" },
+  { key: "sset", label: "スタイルセット", names: "ss01〜ss20" },
+  { key: "palt", label: "プロポーショナル詰め", names: "palt" },
+  { key: "vert", label: "縦書き用の字形", names: "vert" },
+  { key: "jis", label: "字形の切り替え", names: "jp78・jp90 など" },
+];
+
 /** How many styles a font's family has (db.rs `FONT_STYLES`); "wide" = from light to bold. */
 export const FONT_STYLES: { key: string; label: string; names?: string }[] = [
   { key: "1", label: "1 スタイル" },
@@ -126,6 +143,7 @@ export const fontCategoryLabel = (k: string) => FONT_CATEGORIES.find((x) => x.ke
 export const fontWeightLabel = (k: string) => FONT_WEIGHTS.find((x) => x.key === k)?.label ?? k;
 export const fontFeatureLabel = (k: string) => FONT_FEATURES.find((x) => x.key === k)?.label ?? k;
 export const fontAxisLabel = (k: string) => FONT_AXES.find((x) => x.key === k)?.label ?? k;
+export const fontOpentypeLabel = (k: string) => FONT_OPENTYPE.find((x) => x.key === k)?.label ?? k;
 export const fontStyleLabel = (k: string) => FONT_STYLES.find((x) => x.key === k)?.label ?? k;
 
 /** A font's typeface style: the user's choice, else the guess, else "none". */
@@ -211,6 +229,8 @@ export interface Filter {
   /** Variable fonts with any of these axes / fonts of families this size. */
   fontAxes: string[];
   fontStyles: string[];
+  /** Fonts offering any of these OpenType layout features (FONT_OPENTYPE keys). */
+  fontOpentype: string[];
   /** Fonts that map every one of these characters ("" = no restriction; spaces don't count). */
   fontChars: string;
   exts: string[];
@@ -229,6 +249,7 @@ export const EMPTY_FILTER: Filter = {
   fontFeatures: [],
   fontAxes: [],
   fontStyles: [],
+  fontOpentype: [],
   fontChars: "",
   exts: [],
   importedAfter: null,
@@ -286,6 +307,7 @@ export interface Facets {
   fontFeatures: Record<string, number>;
   fontAxes: Record<string, number>;
   fontStyles: Record<string, number>;
+  fontOpentype: Record<string, number>;
 }
 
 export interface Counts {

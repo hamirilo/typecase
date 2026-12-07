@@ -31,6 +31,8 @@ type MockItem = Omit<
   fontFeatures?: string[];
   /** Variation axes of a variable font (db.rs `font_axes`). */
   fontAxes?: string[];
+  /** OpenType layout features (db.rs `font_opentype`). */
+  fontOpentype?: string[];
   fontPsName?: string;
 };
 
@@ -68,6 +70,7 @@ const systemFonts: SystemFont[] = (
   category,
   features,
   axes: features.includes("variable") ? ["wght"] : [],
+  opentype: script === "ja" ? ["palt", "vert", "jis"] : features.includes("mono") ? ["frac"] : ["liga", "tnum"],
 }));
 
 /** A library font, or an installed one shaped like it (the font commands take both ids). */
@@ -84,6 +87,7 @@ const fontItem = (fid: string): MockItem => {
     fontFamily: f.family,
     fontWeight: f.weight,
     fontScript: f.script,
+    fontOpentype: f.opentype,
   };
 };
 
@@ -139,6 +143,25 @@ const AXES_OF: Record<string, string[]> = {
   "RobotoFlex[wdth,wght].ttf": ["wght", "wdth", "opsz"],
 };
 
+/** OpenType layout features of the mock's fonts (the rest: Japanese ones have the usual three, Latin ones ligatures). */
+const OPENTYPE_OF: Record<string, string[]> = {
+  "Inter[wght].woff2": ["smcp", "tnum", "frac", "liga", "sset"],
+  "Garamond-Regular.otf": ["smcp", "onum", "tnum", "frac", "liga", "swsh"],
+  "Garamond-Italic.otf": ["onum", "liga", "swsh"],
+  "JetBrainsMono-Regular.ttf": ["frac", "sset"],
+  "Lobster-Regular.ttf": ["liga", "swsh"],
+  "keifont.ttf": [],
+  "Nabla-Regular.ttf": [],
+};
+/** Every feature tag of a mock font: the ones behind its keys, and the ones every font has. */
+const TAGS_OF: Record<string, string[]> = {
+  smcp: ["smcp", "c2sc"],
+  liga: ["liga", "dlig"],
+  sset: ["ss01", "ss02", "ss03"],
+  jis: ["jp78", "jp83", "jp90"],
+};
+const featureTags = (keys: string[]) => [...new Set(["kern", "ccmp", ...keys.flatMap((k) => TAGS_OF[k] ?? [k])])].sort();
+
 /** Styles of a mock font's family: how many fonts share it, and the weights they span (db.rs `FAMILY_STYLES`). */
 function family(i: MockItem) {
   const same = i.fontFamily ? live().filter((x) => x.fontFamily === i.fontFamily) : [i];
@@ -187,6 +210,7 @@ function seed() {
       fontCategory,
       fontFeatures,
       fontAxes: AXES_OF[file] ?? [],
+      fontOpentype: OPENTYPE_OF[file] ?? (fontScript === "ja" ? ["palt", "vert", "jis"] : ["liga"]),
       // The file's name for most; the Hiragino and Noto Sans JP Regular are installed too (`systemFonts`).
       fontPsName: file === "Hiragino.ttc" ? "HiraginoSans-W3" : file.replace(/\.[^.]+$/, ""),
       id: id(),
@@ -290,6 +314,7 @@ function applyRule(r: MockItem[], rule: Rule): MockItem[] {
   if (f.fontFeatures?.length) r = r.filter((i) => f.fontFeatures.some((k) => (i.fontFeatures ?? []).includes(k)));
   if (f.fontChars?.trim()) r = r.filter((i) => [...f.fontChars].every((c) => !c.trim() || mockCovers(i, c)));
   if (f.fontAxes?.length) r = r.filter((i) => f.fontAxes.some((k) => (i.fontAxes ?? []).includes(k)));
+  if (f.fontOpentype?.length) r = r.filter((i) => f.fontOpentype.some((k) => (i.fontOpentype ?? []).includes(k)));
   if (f.fontStyles?.length) r = r.filter((i) => f.fontStyles.some((k) => styleKeys(i).includes(k)));
   if (f.exts?.length) r = r.filter((i) => f.exts.map(ext).includes(ext(i.ext)));
   const within = (v: number, min: number | null, max: number | null) =>
@@ -370,6 +395,10 @@ function fontCounts(list: MockItem[]) {
     ),
     fontStyles: countBy(
       fonts.flatMap((i) => styleKeys(i).map((k) => ({ k }))),
+      (x) => x.k,
+    ),
+    fontOpentype: countBy(
+      fonts.flatMap((i) => (i.fontOpentype ?? []).map((k) => ({ k }))),
       (x) => x.k,
     ),
   };
@@ -557,6 +586,9 @@ function handle(cmd: string, a: any): unknown {
       return systemFonts;
     case "reveal_system_font":
       return;
+    case "open_font_link":
+      console.info(`[mock] ${cmd}`, a.id, a.kind);
+      return;
     case "font_info":
     case "font_faces": {
       const it = fontItem(a.id);
@@ -564,7 +596,23 @@ function handle(cmd: string, a: any): unknown {
       const latin = Array.from({ length: 94 }, (_, k) => 0x21 + k);
       const kana = Array.from({ length: 83 }, (_, k) => 0x3041 + k);
       const chars = ja ? [...latin, ...kana] : latin;
-      const face = { glyphs: ja ? 17000 : 2500, charCount: chars.length, italic: false, designer: "Mock Type Foundry", version: "Version 2.004" };
+      const opentype = it.fontOpentype ?? [];
+      const face = {
+        glyphs: ja ? 17000 : 2500,
+        charCount: chars.length,
+        italic: false,
+        designer: "Mock Type Foundry",
+        version: "Version 2.004",
+        copyright: `Copyright 2024 The ${it.fontFamily ?? "Mock"} Project Authors`,
+        // One with the licence's text, one with only its address, one that says nothing.
+        license: ja
+          ? ""
+          : "This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org",
+        licenseUrl: it.ext === "ttc" ? "" : "https://openfontlicense.org",
+        url: ja ? "" : "https://example.com/fonts",
+        opentype,
+        featureTags: featureTags(opentype),
+      };
       const faces =
         it.ext === "ttc"
           ? ["W3", "W6"].map((w) => ({ ...face, family: "ヒラギノ角ゴシック", style: w, fullName: `ヒラギノ角ゴシック ${w}`, weight: w === "W3" ? 300 : 600, axes: [], instances: [] }))
