@@ -484,27 +484,35 @@ function TagMenu({ open, picked, toggle }: { open: boolean; picked: number[]; to
         </Option>
       ))}
       {shown.length === 0 && <p className={menuNote}>当てはまるタグはありません</p>}
-      <div className="mt-1 flex items-center gap-2 border-t border-line px-2 pt-2 pb-1">
-        <span className="text-dim">複数選んだとき</span>
-        <div className="flex rounded-md track">
-          {[
-            { all: false, label: "いずれか" },
-            { all: true, label: "すべて" },
-          ].map((m) => (
-            <button
-              key={m.label}
-              aria-pressed={matchAll === m.all}
-              onClick={() => setMatchAll(m.all)}
-              className={`rounded px-2 py-0.5 ${
-                matchAll === m.all ? "thumb" : "text-fg/85 hover:bg-hover hover:text-fg"
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <MatchMode all={matchAll} set={setMatchAll} />
     </>
+  );
+}
+
+/**
+ * The foot of a menu whose values a font can have several of (tags, OpenType): whether the
+ * values picked are "any of" or "every one of".
+ */
+export function MatchMode({ all, set }: { all: boolean; set: (all: boolean) => void }) {
+  return (
+    <div className="mt-1 flex items-center gap-2 border-t border-line px-2 pt-2 pb-1">
+      <span className="text-dim">複数選んだとき</span>
+      <div className="flex rounded-md track">
+        {[
+          { all: false, label: "いずれか" },
+          { all: true, label: "すべて" },
+        ].map((m) => (
+          <button
+            key={m.label}
+            aria-pressed={all === m.all}
+            onClick={() => set(m.all)}
+            className={`rounded px-2 py-0.5 ${all === m.all ? "thumb" : "text-fg/85 hover:bg-hover hover:text-fg"}`}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

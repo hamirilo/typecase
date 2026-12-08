@@ -89,6 +89,19 @@ pub async fn font_faces(app: AppHandle, id: String) -> CmdResult<Vec<super::Face
         .map_err(err)?
 }
 
+/// Opens in the browser the web address font `face` gives for its licence (`kind` "license")
+/// or its foundry ("site"). The address is read from the file here and checked
+/// (`fonts::web_url`: http / https only), so the frontend can't ask for any other.
+#[tauri::command]
+pub async fn open_font_link(app: AppHandle, id: String, face: u32, kind: String) -> CmdResult<()> {
+    let url = tauri::async_runtime::spawn_blocking(move || {
+        super::link(&font_sfnt(&app.state::<AppState>(), &id)?, face, &kind)
+    })
+    .await
+    .map_err(err)??;
+    tauri_plugin_opener::open_url(url, None::<&str>).map_err(err)
+}
+
 /// Sets the typeface style of fonts by hand (None = back to the guess).
 #[tauri::command]
 pub fn set_font_category(state: State<AppState>, ids: Vec<String>, category: Option<String>) -> CmdResult<usize> {

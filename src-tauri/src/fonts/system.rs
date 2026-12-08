@@ -25,7 +25,7 @@ pub const ID_PREFIX: &str = "sys:";
 const MAX_FILE: u64 = 256 << 20;
 
 /// Bumped when what is read from a font changes, so the cache is read again.
-const CACHE_VERSION: u32 = 3;
+const CACHE_VERSION: u32 = 4;
 const CACHE_FILE: &str = "system-fonts.json";
 
 /// One font file installed on this computer (a collection is one entry, like
@@ -58,6 +58,9 @@ pub struct SystemFont {
     /// Variation axes (`fonts::AXES`), empty unless variable.
     #[serde(default)]
     pub axes: Vec<String>,
+    /// OpenType layout features (`fonts::OPENTYPE` keys).
+    #[serde(default)]
+    pub opentype: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -145,7 +148,8 @@ fn read_font(path: &Path, size: u64, modified: i64) -> Option<SystemFont> {
         return None;
     }
     let sfnt = to_sfnt(&std::fs::read(path).ok()?, &ext).ok()?;
-    let FontMeta { family, weight, weight_min, weight_max, script, category, features, axes, ps_name, .. } = meta(&sfnt).ok()?;
+    let FontMeta { family, weight, weight_min, weight_max, script, category, features, axes, opentype, ps_name, .. } =
+        meta(&sfnt).ok()?;
     let name = super::faces(&sfnt).ok()?.into_iter().next().map(|f| f.full_name).unwrap_or_default();
     let file_name = path.file_name()?.to_string_lossy().into_owned();
     Some(SystemFont {
@@ -166,6 +170,7 @@ fn read_font(path: &Path, size: u64, modified: i64) -> Option<SystemFont> {
         category: category.map(str::to_string),
         features: features.into_iter().map(str::to_string).collect(),
         axes: axes.into_iter().map(str::to_string).collect(),
+        opentype: opentype.into_iter().map(str::to_string).collect(),
     })
 }
 
@@ -286,6 +291,7 @@ mod tests {
             category: None,
             features: vec!["mono".into()],
             axes: vec![],
+            opentype: vec![],
         }
     }
 

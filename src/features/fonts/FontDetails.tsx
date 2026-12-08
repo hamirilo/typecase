@@ -1,9 +1,11 @@
 // The details panel's rows for a font, and the typeface style picker.
+import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   FONT_CATEGORIES,
   fontCategoryLabel,
   fontFeatureLabel,
+  fontOpentypeLabel,
   fontScriptLabel,
   isSystemId,
   type Item,
@@ -51,7 +53,44 @@ export function FontCategorySelect({ fonts }: { fonts: Item[] }) {
   );
 }
 
-/** Rows of the details list for a font: names, styles, variable axes, maker. */
+/** Text longer than this (or of several lines) is folded to three lines until asked for. */
+const FOLD_AT = 90;
+
+/** A text the font file carries (its licence, its copyright), folded when long. */
+function FileText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > FOLD_AT || text.includes("\n");
+  return (
+    <>
+      <span className={`block whitespace-pre-line select-text ${long && !open ? "line-clamp-3" : ""}`}>{text}</span>
+      {long && (
+        <button className="text-accent hover:underline" onClick={() => setOpen(!open)} aria-expanded={open}>
+          {open ? "たたむ" : "すべて表示"}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** A web address the font file gives, opened in the browser (Rust reads it from the file again and checks it). */
+function FileLink({ id, kind, url }: { id: string; kind: "license" | "site"; url: string }) {
+  const run = useStore((s) => s.run);
+  return (
+    <button
+      className="flex max-w-full items-start gap-1 text-left text-accent hover:underline"
+      title="ブラウザで開く"
+      onClick={() => run(() => fontApi.openLink(id, 0, kind))}
+    >
+      <ExternalLink size={12} className="mt-0.5 shrink-0" />
+      <span className="break-all">{url}</span>
+    </button>
+  );
+}
+
+/** What the file says, not a check of it: said where the rights are shown. */
+const FROM_FILE = "フォントのファイルに書かれている内容です。使える範囲は配布元で確かめてください";
+
+/** Rows of the details list for a font: names, styles, variable axes, OpenType features, maker, rights. */
 export function FontDetails({ item }: { item: Item }) {
   const id = item.id;
   const [faces, setFaces] = useState<FontFaceInfo[] | null>(null);
@@ -69,9 +108,11 @@ export function FontDetails({ item }: { item: Item }) {
   if (!faces?.length) return null;
 
   const f = faces[0];
-  const row = (label: string, value: React.ReactNode, title?: string) => (
+  const row = (label: string, value: React.ReactNode, title?: string, labelTitle?: string) => (
     <>
-      <dt className="text-dim">{label}</dt>
+      <dt className="text-dim" title={labelTitle}>
+        {label}
+      </dt>
       <dd className="min-w-0 break-words" title={title}>
         {value}
       </dd>
@@ -124,9 +165,33 @@ export function FontDetails({ item }: { item: Item }) {
           </ul>,
         )}
       {row("文字", `${f.charCount.toLocaleString()} 字 · ${f.glyphs.toLocaleString()} グリフ`)}
+      {f.featureTags.length > 0 &&
+        row(
+          "OpenType",
+          <>
+            {f.opentype.map(fontOpentypeLabel).join("・")}
+            {/* "タグ" is the library's word for the user's tags: these are counted as 機能. */}
+            <span className="text-dim" title={`このフォントが持つ OpenType 機能：${f.featureTags.join(" ")}`}>
+              {f.opentype.length > 0 && " · "}全 {f.featureTags.length} 機能
+            </span>
+          </>,
+        )}
       <FontLinkRow item={item} />
       {f.designer && row("製作", f.designer)}
+      {f.url && row("サイト", <FileLink id={id} kind="site" url={f.url} />)}
       {f.version && row("版", <span className="block truncate">{f.version.replace(/^Version\s*/i, "")}</span>, f.version)}
+      {(f.license || f.licenseUrl) &&
+        row(
+          "ライセンス",
+          <>
+            {/* Some fonts give the address as the text too: once is enough. */}
+            {f.license && f.license.trim() !== f.licenseUrl && <FileText key={id} text={f.license} />}
+            {f.licenseUrl && <FileLink id={id} kind="license" url={f.licenseUrl} />}
+          </>,
+          undefined,
+          FROM_FILE,
+        )}
+      {f.copyright && row("著作権", <FileText key={id} text={f.copyright} />, undefined, FROM_FILE)}
     </>
   );
 }

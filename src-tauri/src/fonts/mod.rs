@@ -257,10 +257,22 @@ pub struct FaceInfo {
     pub version: String,
     /// Designer, else the foundry.
     pub designer: String,
+    /// What the file says about its rights (the name table), "" when it says nothing. It is
+    /// the font's own text: shown as written, never taken for a check of the licence.
+    pub copyright: String,
+    pub license: String,
+    /// Web addresses the file gives, only ones a browser opens (`web_url`): the licence's, and
+    /// the foundry's (else the designer's).
+    pub license_url: String,
+    pub url: String,
     /// Variation axes; empty unless it is a variable font.
     pub axes: Vec<AxisInfo>,
     /// Named styles of a variable font ("Thin", "Bold", ...).
     pub instances: Vec<String>,
+    /// OpenType layout features the filter knows (`OPENTYPE` keys), and every feature tag the
+    /// font offers (GSUB and GPOS, sorted).
+    pub opentype: Vec<&'static str>,
+    pub feature_tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -317,8 +329,40 @@ fn chars(font: &FontRef) -> Vec<u32> {
     chars
 }
 
+/// Rights texts are cut here: a few fonts carry a whole licence several times over.
+const MAX_RIGHTS_TEXT: usize = 8000;
+
+fn clipped(mut s: String) -> String {
+    if let Some((at, _)) = s.char_indices().nth(MAX_RIGHTS_TEXT) {
+        s.truncate(at);
+        s.push('…');
+    }
+    s
+}
+
+/// A web address from a font file, as a browser opens it: http(s) only (a bare "www." one gets
+/// https), no spaces or control characters. Anything else is "" (the text comes from the file,
+/// so it is never handed to the OS as is).
+pub fn web_url(s: &str) -> String {
+    let s = s.trim();
+    let lower = s.to_ascii_lowercase();
+    let url = if lower.starts_with("https://") || lower.starts_with("http://") {
+        s.to_string()
+    } else if lower.starts_with("www.") {
+        format!("https://{s}")
+    } else {
+        return String::new();
+    };
+    let host = url.split('/').nth(2).unwrap_or("");
+    if url.len() > 2048 || host.is_empty() || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return String::new();
+    }
+    url
+}
+
 fn face_info(font: &FontRef) -> FaceInfo {
     let attrs = font.attributes();
+    let feature_tags = feature_tags(font);
     FaceInfo {
         family: name(font, &[StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME]),
         style: name(font, &[StringId::TYPOGRAPHIC_SUBFAMILY_NAME, StringId::SUBFAMILY_NAME]),
@@ -329,6 +373,14 @@ fn face_info(font: &FontRef) -> FaceInfo {
         char_count: chars(font).len(),
         version: name(font, &[StringId::VERSION_STRING]),
         designer: name(font, &[StringId::DESIGNER, StringId::MANUFACTURER]),
+        copyright: clipped(name(font, &[StringId::COPYRIGHT_NOTICE])),
+        license: clipped(name(font, &[StringId::LICENSE_DESCRIPTION])),
+        license_url: web_url(&name(font, &[StringId::LICENSE_URL])),
+        url: [StringId::VENDOR_URL, StringId::DESIGNER_URL]
+            .iter()
+            .map(|&id| web_url(&name(font, &[id])))
+            .find(|u| !u.is_empty())
+            .unwrap_or_default(),
         axes: font
             .axes()
             .iter()
@@ -346,6 +398,8 @@ fn face_info(font: &FontRef) -> FaceInfo {
             .map(|i| name(font, &[i.subfamily_name_id()]))
             .filter(|n| !n.is_empty())
             .collect(),
+        opentype: opentype_keys(&feature_tags),
+        feature_tags,
     }
 }
 
@@ -375,6 +429,8 @@ pub struct FontMeta {
     pub features: Vec<&'static str>,
     /// Variation axes of a variable font, in `AXES` order (empty when it isn't one): see `axes`.
     pub axes: Vec<&'static str>,
+    /// OpenType layout features the first face offers, in `OPENTYPE` order: see `opentype_keys`.
+    pub opentype: Vec<&'static str>,
     /// The characters the first face maps, as code point ranges (`coverage`); what the filter's
     /// 収録文字 asks (`covers`). Empty when the font maps none.
     pub coverage: Vec<u8>,
@@ -393,6 +449,11 @@ impl FontMeta {
     pub fn axes_text(&self) -> String {
         self.axes.join(",")
     }
+
+    /// The OpenType features as stored in the DB ("smcp,onum"; "" = none, as `axes_text`).
+    pub fn opentype_text(&self) -> String {
+        self.opentype.join(",")
+    }
 }
 
 /// Writing systems a font is filed under: 日本語, 欧文, 中国語, 韓国語, その他.
@@ -406,6 +467,25 @@ pub const FEATURES: &[&str] = &["mono", "coding", "variable", "italic", "color"]
 /// Variation axes a filter can pick: 太さ, 幅, 光学サイズ, イタリック, 斜体の角度, and
 /// "other" for any other (a font's own, like a decorative one).
 pub const AXES: &[&str] = &["wght", "wdth", "opsz", "ital", "slnt", "other"];
+/// OpenType layout features a filter can pick, each with the feature tags it stands for:
+/// スモールキャップ, オールドスタイル数字, 等幅数字, 分数, 任意の合字, スワッシュ, スタイルセット
+/// (`ss01`–`ss20`, see `opentype_key`), プロポーショナル詰め, 縦書き用の字形, 字形の切り替え (JIS78 / JIS90 ...).
+/// A font is under a key when it offers any of its tags: what it can be switched to, not how
+/// it looks by default (a font whose figures are tabular to begin with has no `tnum`).
+pub const OPENTYPE: &[(&str, &[&str])] = &[
+    ("smcp", &["smcp", "c2sc"]),
+    ("onum", &["onum"]),
+    ("tnum", &["tnum"]),
+    ("frac", &["frac", "afrc"]),
+    // Not `liga`: nearly every Latin font has the standard ligatures (fi, fl), so it narrows
+    // nothing. The optional ones (dlig, and historical hlig) are what sets a font apart.
+    ("dlig", &["dlig", "hlig"]),
+    ("swsh", &["swsh", "cswh"]),
+    ("sset", &[]),
+    ("palt", &["palt", "pkna"]),
+    ("vert", &["vert", "vrt2"]),
+    ("jis", &["jp78", "jp83", "jp90", "jp04", "nlck", "trad", "expt", "hojo"]),
+];
 
 pub fn meta(sfnt: &[u8]) -> Result<FontMeta, String> {
     let font = face_ref(sfnt, 0)?;
@@ -428,6 +508,7 @@ pub fn meta(sfnt: &[u8]) -> Result<FontMeta, String> {
         category: category(&font),
         features: features(&font),
         axes: axes(&font),
+        opentype: opentype_keys(&feature_tags(&font)),
         coverage: coverage(&chars(&font)),
         ps_name: name(&font, &[StringId::POSTSCRIPT_NAME]),
     })
@@ -754,6 +835,59 @@ fn axes(font: &FontRef) -> Vec<&'static str> {
         .collect()
 }
 
+/// Every OpenType layout feature the font offers: the tags of its GSUB (substitutions: small
+/// caps, figures, ligatures ...) and GPOS (positioning: `palt`, `kern` ...) tables, sorted, each once.
+fn feature_tags(font: &FontRef) -> Vec<String> {
+    let mut tags: Vec<String> = Vec::new();
+    let mut add = |tag: skrifa::raw::types::Tag| {
+        let t = tag.to_string();
+        // Registered tags are letters and digits, padded with spaces at the end; a font's
+        // own markers (DejaVu's " RQD") aren't features to show.
+        if t.len() == 4 && !t.starts_with(' ') && t.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ') {
+            tags.push(t);
+        }
+    };
+    if let Ok(list) = font.gsub().and_then(|t| t.feature_list()) {
+        list.feature_records().iter().for_each(|r| add(r.feature_tag()));
+    }
+    if let Ok(list) = font.gpos().and_then(|t| t.feature_list()) {
+        list.feature_records().iter().for_each(|r| add(r.feature_tag()));
+    }
+    tags.sort();
+    tags.dedup();
+    tags
+}
+
+/// The `OPENTYPE` key a feature tag is filed under, if any. The stylistic sets
+/// (`ss01`–`ss20`) are one key.
+fn opentype_key(tag: &str) -> Option<&'static str> {
+    let set = tag.strip_prefix("ss").and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=20).contains(&n));
+    if set && tag.len() == 4 {
+        return Some("sset");
+    }
+    OPENTYPE.iter().find(|(_, tags)| tags.contains(&tag)).map(|(k, _)| *k)
+}
+
+/// The `OPENTYPE` keys of a font's feature tags, in `OPENTYPE` order.
+fn opentype_keys(tags: &[String]) -> Vec<&'static str> {
+    OPENTYPE.iter().map(|(k, _)| *k).filter(|k| tags.iter().any(|t| opentype_key(t) == Some(k))).collect()
+}
+
+/// The web address a font gives for its licence (`kind` "license") or its foundry ("site"),
+/// checked by `web_url`: what the details panel's links open.
+pub fn link(sfnt: &[u8], face: u32, kind: &str) -> Result<String, String> {
+    let info = face_info(&face_ref(sfnt, face)?);
+    let url = match kind {
+        "license" => info.license_url,
+        "site" => info.url,
+        _ => String::new(),
+    };
+    if url.is_empty() {
+        return Err("開けるリンクがありません".into());
+    }
+    Ok(url)
+}
+
 /// Every face, and the characters of face `index`.
 pub fn info(sfnt: &[u8], index: u32) -> Result<FontInfo, String> {
     Ok(FontInfo { faces: faces(sfnt)?, chars: chars(&face_ref(sfnt, index)?) })
@@ -1020,6 +1154,106 @@ pub mod tests {
             start.elapsed(),
             bytes / read.max(1)
         );
+    }
+
+    /// A font with nothing but layout tables listing `gsub` / `gpos` feature tags (no lookups).
+    fn layout_font(gsub: &[&str], gpos: &[&str]) -> Vec<u8> {
+        let table = |tags: &[&str]| {
+            // Header (version 1.0; script, feature and lookup list offsets), an empty script
+            // list, the feature list (count, then tag + offset each), an empty lookup list.
+            let features = 2 + 6 * tags.len();
+            let mut t: Vec<u8> = vec![0, 1, 0, 0];
+            for off in [10u16, 12, 12 + features as u16] {
+                t.extend_from_slice(&off.to_be_bytes());
+            }
+            t.extend_from_slice(&[0, 0]);
+            t.extend_from_slice(&(tags.len() as u16).to_be_bytes());
+            for tag in tags {
+                t.extend_from_slice(tag.as_bytes());
+                t.extend_from_slice(&[0, 0]);
+            }
+            t.extend_from_slice(&[0, 0]);
+            t
+        };
+        let mut tables = Vec::new();
+        if !gsub.is_empty() {
+            tables.push((*b"GSUB", table(gsub)));
+        }
+        if !gpos.is_empty() {
+            tables.push((*b"GPOS", table(gpos)));
+        }
+        build_sfnt(0x0001_0000, tables)
+    }
+
+    #[test]
+    fn opentype_features_are_read_from_both_layout_tables() {
+        let data =
+            layout_font(&["liga", "dlig", "smcp", "ss03", "ss03", "onum", "vert", "ccmp", " RQD"], &["kern", "palt"]);
+        let font = face_ref(&data, 0).unwrap();
+        let tags = feature_tags(&font);
+        assert_eq!(tags, ["ccmp", "dlig", "kern", "liga", "onum", "palt", "smcp", "ss03", "vert"], "sorted, each once");
+        // In `OPENTYPE` order; `ccmp`, `kern` and the standard `liga` aren't ones to pick a font by.
+        assert_eq!(opentype_keys(&tags), ["smcp", "onum", "dlig", "sset", "palt", "vert"]);
+        assert_eq!(face_info(&font).opentype, opentype_keys(&tags));
+
+        let none = layout_font(&[], &["kern"]);
+        assert!(opentype_keys(&feature_tags(&face_ref(&none, 0).unwrap())).is_empty());
+        // Every key is spelled as the filter stores it: one word, no comma.
+        assert!(OPENTYPE.iter().all(|(k, _)| k.chars().all(|c| c.is_ascii_alphanumeric())));
+    }
+
+    #[test]
+    fn stylistic_sets_are_one_key() {
+        for (tag, key) in [
+            ("ss01", Some("sset")),
+            ("ss20", Some("sset")),
+            ("ss00", None),
+            ("ss21", None),
+            ("ssty", None),
+            ("c2sc", Some("smcp")),
+            ("jp90", Some("jis")),
+            ("pkna", Some("palt")),
+            ("kern", None),
+            ("liga", None),
+            ("hlig", Some("dlig")),
+        ] {
+            assert_eq!(opentype_key(tag), key, "{tag}");
+        }
+    }
+
+    #[test]
+    fn only_web_addresses_are_links() {
+        for (from, to) in [
+            ("https://example.com/license", "https://example.com/license"),
+            ("  HTTP://Example.com ", "HTTP://Example.com"),
+            ("www.example.com/fonts", "https://www.example.com/fonts"),
+            ("file:///etc/passwd", ""),
+            ("javascript:alert(1)", ""),
+            ("example.com", ""),
+            ("https://", ""),
+            ("https://exa mple.com", ""),
+            ("https://example.com/\u{0}", ""),
+            ("", ""),
+        ] {
+            assert_eq!(web_url(from), to, "{from:?}");
+        }
+        assert!(web_url(&format!("https://example.com/{}", "a".repeat(3000))).is_empty());
+        let long = clipped("あ".repeat(MAX_RIGHTS_TEXT + 5));
+        assert_eq!(long.chars().count(), MAX_RIGHTS_TEXT + 1, "cut on a character, with an ellipsis");
+    }
+
+    /// What a real font says about itself (skipped where none of these is installed).
+    #[test]
+    fn a_real_font_has_rights_and_features() {
+        let Some(ttf) = system_font(SINGLE) else { return };
+        let face = &faces(&ttf).unwrap()[0];
+        assert!(!face.copyright.is_empty());
+        assert!(!face.feature_tags.is_empty(), "every text font has at least kerning or ligatures");
+        assert_eq!(meta(&ttf).unwrap().opentype, face.opentype);
+        for url in [&face.license_url, &face.url] {
+            assert!(url.is_empty() || url.starts_with("http"), "{url}");
+        }
+        assert!(link(&ttf, 0, "nonsense").is_err());
     }
 
     #[test]

@@ -230,6 +230,7 @@ pub fn compute_missing_font_meta(lib: &Mutex<Option<Library>>) -> Result<usize, 
                     category: None,
                     features: Vec::new(),
                     axes: Vec::new(),
+                    opentype: Vec::new(),
                     coverage: Vec::new(),
                     ps_name: String::new(),
                 });

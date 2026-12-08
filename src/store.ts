@@ -442,6 +442,7 @@ export function activeConditions(s: {
     (f.fontFeatures.length ? 1 : 0) +
     (f.fontAxes.length ? 1 : 0) +
     (f.fontStyles.length ? 1 : 0) +
+    (f.fontOpentype.length ? 1 : 0) +
     (f.fontChars.trim() ? 1 : 0) +
     (f.exts.length ? 1 : 0) +
     (f.importedAfter != null || f.importedBefore != null ? 1 : 0) +
@@ -544,6 +545,12 @@ function leaveHidden() {
   if (entry && ids.includes(entry)) s.setView({ kind: "all" });
 }
 
+/**
+ * No conditions, keeping how several OpenType features are matched (いずれか／すべて): a way of
+ * filtering the user picked, like the tags' `tagMatchAll`, not a condition.
+ */
+const clearedFilter = (f: Filter): Filter => ({ ...EMPTY_FILTER, fontOpentypeAll: f.fontOpentypeAll });
+
 /** The conditions of the filter row, each cleared on its own (docs/NAVIGATION.md). */
 export type ConditionKey =
   | "rating"
@@ -557,6 +564,7 @@ export type ConditionKey =
   | "fontFeatures"
   | "fontAxes"
   | "fontStyles"
+  | "fontOpentype"
   | "fontChars";
 
 /** What clearing each condition sets. */
@@ -572,6 +580,7 @@ export const CLEARED: Record<ConditionKey, { minRating?: 0; tagFilter?: number[]
   fontFeatures: { filter: { fontFeatures: [] } },
   fontAxes: { filter: { fontAxes: [] } },
   fontStyles: { filter: { fontStyles: [] } },
+  fontOpentype: { filter: { fontOpentype: [] } },
   fontChars: { filter: { fontChars: "" } },
 };
 
@@ -862,7 +871,9 @@ export const useStore = create<State>((set, get) => ({
     // Conditions belong to the view they were set in: moving to another one
     // starts clean (re-selecting the open view keeps them).
     const moved = JSON.stringify(view) !== JSON.stringify(get().view);
-    const reset = moved ? { search: "", tagFilter: [], minRating: 0, filter: EMPTY_FILTER, editingSmart: null } : {};
+    const reset = moved
+      ? { search: "", tagFilter: [], minRating: 0, filter: clearedFilter(get().filter), editingSmart: null }
+      : {};
     set({
       view,
       // Going somewhere in the sidebar leaves the comparison for the list.
@@ -1008,7 +1019,7 @@ export const useStore = create<State>((set, get) => ({
     get().refresh();
   },
   clearConditions: () => {
-    set({ search: "", tagFilter: [], minRating: 0, filter: EMPTY_FILTER });
+    set({ search: "", tagFilter: [], minRating: 0, filter: clearedFilter(get().filter) });
     get().refresh();
   },
   currentRule: () => {

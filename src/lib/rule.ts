@@ -1,6 +1,7 @@
 // Helpers for describing filters / smart folder rules in the UI.
 import {
   fontAxisLabel,
+  fontOpentypeLabel,
   fontCategoryLabel,
   fontFeatureLabel,
   fontScriptLabel,
@@ -77,6 +78,8 @@ export function describeRule(rule: Rule, tags: Tag[]): string[] {
   if (f.fontStyles?.length) out.push(`スタイル数: ${f.fontStyles.map(fontStyleLabel).join("・")}`);
   if (f.fontFeatures?.length) out.push(`特徴: ${f.fontFeatures.map(fontFeatureLabel).join("・")}`);
   if (f.fontAxes?.length) out.push(`軸: ${f.fontAxes.map(fontAxisLabel).join("・")}`);
+  if (f.fontOpentype?.length)
+    out.push(`OpenType: ${f.fontOpentype.map(fontOpentypeLabel).join(f.fontOpentypeAll ? " かつ " : " または ")}`);
   if (f.exts.length) out.push(`形式: ${f.exts.join(", ")}`);
   const date = describeDate(f);
   if (date) out.push(`追加日: ${date}`);
