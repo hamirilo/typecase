@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Item } from "../../lib/api";
 import { fontApi, type FontInfo } from "./api";
 import { countMissing, Sample } from "./Sample";
+import { FeatureToggles, featureSettings, switchable } from "./FeatureToggles";
 import { Slider } from "../../components/Slider";
 
 const SAMPLE_JA = "あのイーハトーヴォのすきとおった風、夏でも底に冷たさをもつ青いそら";
@@ -23,6 +24,8 @@ export function FontView({ item }: { item: Item }) {
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState("");
   const [size, setSize] = useState(64);
+  // OpenType features switched on over the samples; kept from font to font (FeatureToggles).
+  const [features, setFeatures] = useState<Set<string>>(new Set());
 
   useEffect(() => setFace(0), [item.id]);
 
@@ -59,7 +62,11 @@ export function FontView({ item }: { item: Item }) {
   const hasKana = has?.has(0x3042) ?? false; // "あ"
   const sample = text || (hasKana ? SAMPLE_JA : SAMPLE_EN);
   const missing = countMissing(sample, has);
-  const style = { fontFamily: family ? `"${family}", sans-serif` : "sans-serif" };
+  const available = useMemo(() => switchable(current?.featureTags ?? []), [current]);
+  const style = {
+    fontFamily: family ? `"${family}", sans-serif` : "sans-serif",
+    fontFeatureSettings: featureSettings(features, available),
+  };
   const label = "mb-2 text-[11px] font-semibold text-ink/45";
 
   return (
@@ -115,6 +122,20 @@ export function FontView({ item }: { item: Item }) {
           </label>
         </div>
 
+        <FeatureToggles
+          available={available}
+          on={features}
+          loading={!info && !failed}
+          toggle={(t) =>
+            setFeatures((cur) => {
+              const next = new Set(cur);
+              if (!next.delete(t)) next.add(t);
+              return next;
+            })
+          }
+          clear={() => setFeatures(new Set())}
+        />
+
         <Sample text={sample} has={has} style={{ ...style, fontSize: size }} className="block leading-tight break-words" />
 
         {missing > 0 && (
@@ -140,7 +161,7 @@ export function FontView({ item }: { item: Item }) {
                 : `${info.chars.length.toLocaleString()} 字`}）
             </div>
             <div
-              style={style}
+              style={{ fontFamily: style.fontFamily }}
               className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-px overflow-hidden rounded-md bg-ink/10"
             >
               {info.chars.slice(0, MAX_LISTED).map((c) => {
