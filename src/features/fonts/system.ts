@@ -141,7 +141,10 @@ function matches(f: SystemFont, q: ItemQuery, fam: Families, without?: Condition
   if (on("fontStyles") && c.fontStyles.length && !c.fontStyles.some((k) => styleKeys(f, fam).includes(k))) return false;
   if (on("fontFeatures") && c.fontFeatures.length && !c.fontFeatures.some((k) => f.features.includes(k))) return false;
   if (on("fontAxes") && c.fontAxes.length && !c.fontAxes.some((k) => axesOf(f).includes(k))) return false;
-  if (on("fontOpentype") && c.fontOpentype.length && !c.fontOpentype.some((k) => opentypeOf(f).includes(k))) return false;
+  if (on("fontOpentype") && c.fontOpentype.length) {
+    const has = (k: string) => opentypeOf(f).includes(k);
+    if (!(c.fontOpentypeAll ? c.fontOpentype.every(has) : c.fontOpentype.some(has))) return false;
+  }
   if (on("exts") && c.exts.length && !c.exts.includes(f.ext)) return false;
   if ((c.minSize != null && f.size < c.minSize) || (c.maxSize != null && f.size > c.maxSize)) return false;
   return true;

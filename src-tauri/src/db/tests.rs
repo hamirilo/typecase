@@ -605,7 +605,7 @@ fn fonts_without_axes_are_read_again() {
 #[test]
 fn opentype_filter() {
     let mut conn = mem();
-    for (id, opentype, at) in [("a", "smcp,onum", 1), ("b", "liga", 2), ("c", "", 3), ("d", "palt,vert", 4)] {
+    for (id, opentype, at) in [("a", "smcp,onum", 1), ("b", "dlig,smcp", 2), ("c", "", 3), ("d", "palt,vert", 4)] {
         add(&mut conn, id, &format!("{id}.ttf"), at);
         conn.execute(
             "UPDATE items SET font_script = 'latin', font_features = '', font_opentype = ?2 WHERE id = ?1",
@@ -613,27 +613,40 @@ fn opentype_filter() {
         )
         .unwrap();
     }
-    let find = |conn: &Connection, keys: &[&str]| {
+    let find_in = |conn: &Connection, keys: &[&str], all: bool| {
         let mut query = q(View::All);
         query.filter.font_opentype = keys.iter().map(|k| k.to_string()).collect();
+        query.filter.font_opentype_all = all;
         ids(query_items(conn, &query).unwrap())
     };
-    assert_eq!(find(&conn, &["smcp"]), s(&["a"]));
+    let find = |conn: &Connection, keys: &[&str]| find_in(conn, keys, false);
+    assert_eq!(find(&conn, &["smcp"]), s(&["a", "b"]));
     assert_eq!(find(&conn, &["onum", "palt"]), s(&["a", "d"]), "any of");
     assert!(find(&conn, &["tnum"]).is_empty());
     assert!(find(&conn, &["smc"]).is_empty(), "whole words");
     assert_eq!(find(&conn, &[]).len(), 4, "nothing picked: every font");
+    // Every one of them: small caps and oldstyle figures together.
+    assert_eq!(find_in(&conn, &["smcp", "onum"], true), s(&["a"]));
+    assert_eq!(find_in(&conn, &["smcp"], true), s(&["a", "b"]), "one picked: the same as any");
+    assert!(find_in(&conn, &["onum", "palt"], true).is_empty());
+    assert_eq!(find_in(&conn, &[], true).len(), 4);
 
     let facets = facet_counts(&conn, &q(View::All)).unwrap();
     assert_eq!(
         facets.font_opentype,
-        ["smcp", "onum", "liga", "palt", "vert"].iter().map(|k| (k.to_string(), 1)).collect::<BTreeMap<_, _>>()
+        BTreeMap::from([
+            ("smcp".to_string(), 2),
+            ("onum".to_string(), 1),
+            ("dlig".to_string(), 1),
+            ("palt".to_string(), 1),
+            ("vert".to_string(), 1)
+        ])
     );
     // A saved rule keeps the condition; one saved before it existed reads as "none picked".
-    let rule: Rule = serde_json::from_str(r#"{"filter":{"fontOpentype":["smcp"]}}"#).unwrap();
-    assert_eq!(rule.filter.font_opentype, ["smcp"]);
+    let rule: Rule = serde_json::from_str(r#"{"filter":{"fontOpentype":["smcp"],"fontOpentypeAll":true}}"#).unwrap();
+    assert_eq!((rule.filter.font_opentype.as_slice(), rule.filter.font_opentype_all), (&["smcp".to_string()][..], true));
     let old: Rule = serde_json::from_str(r#"{"filter":{"fontAxes":["wght"]}}"#).unwrap();
-    assert!(old.filter.font_opentype.is_empty());
+    assert!(old.filter.font_opentype.is_empty() && !old.filter.font_opentype_all);
 }
 
 /// Libraries from before the OpenType features were stored have them NULL: those fonts are read again.

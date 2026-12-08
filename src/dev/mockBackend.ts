@@ -70,7 +70,7 @@ const systemFonts: SystemFont[] = (
   category,
   features,
   axes: features.includes("variable") ? ["wght"] : [],
-  opentype: script === "ja" ? ["palt", "vert", "jis"] : features.includes("mono") ? ["frac"] : ["liga", "tnum"],
+  opentype: script === "ja" ? ["palt", "vert", "jis"] : features.includes("mono") ? ["frac"] : ["tnum"],
 }));
 
 /** A library font, or an installed one shaped like it (the font commands take both ids). */
@@ -143,24 +143,25 @@ const AXES_OF: Record<string, string[]> = {
   "RobotoFlex[wdth,wght].ttf": ["wght", "wdth", "opsz"],
 };
 
-/** OpenType layout features of the mock's fonts (the rest: Japanese ones have the usual three, Latin ones ligatures). */
+/** OpenType layout features of the mock's fonts (the rest: Japanese ones have the usual three, Latin ones none). */
 const OPENTYPE_OF: Record<string, string[]> = {
-  "Inter[wght].woff2": ["smcp", "tnum", "frac", "liga", "sset"],
-  "Garamond-Regular.otf": ["smcp", "onum", "tnum", "frac", "liga", "swsh"],
-  "Garamond-Italic.otf": ["onum", "liga", "swsh"],
+  "Inter[wght].woff2": ["smcp", "tnum", "frac", "sset"],
+  "Garamond-Regular.otf": ["smcp", "onum", "tnum", "frac", "dlig", "swsh"],
+  "Garamond-Italic.otf": ["onum", "dlig", "swsh"],
   "JetBrainsMono-Regular.ttf": ["frac", "sset"],
-  "Lobster-Regular.ttf": ["liga", "swsh"],
+  "Lobster-Regular.ttf": ["dlig", "swsh"],
   "keifont.ttf": [],
   "Nabla-Regular.ttf": [],
 };
 /** Every feature tag of a mock font: the ones behind its keys, and the ones every font has. */
 const TAGS_OF: Record<string, string[]> = {
   smcp: ["smcp", "c2sc"],
-  liga: ["liga", "dlig"],
+  dlig: ["dlig"],
   sset: ["ss01", "ss02", "ss03"],
   jis: ["jp78", "jp83", "jp90"],
 };
-const featureTags = (keys: string[]) => [...new Set(["kern", "ccmp", ...keys.flatMap((k) => TAGS_OF[k] ?? [k])])].sort();
+const featureTags = (keys: string[]) =>
+  [...new Set(["kern", "ccmp", "liga", ...keys.flatMap((k) => TAGS_OF[k] ?? [k])])].sort();
 
 /** Styles of a mock font's family: how many fonts share it, and the weights they span (db.rs `FAMILY_STYLES`). */
 function family(i: MockItem) {
@@ -210,7 +211,7 @@ function seed() {
       fontCategory,
       fontFeatures,
       fontAxes: AXES_OF[file] ?? [],
-      fontOpentype: OPENTYPE_OF[file] ?? (fontScript === "ja" ? ["palt", "vert", "jis"] : ["liga"]),
+      fontOpentype: OPENTYPE_OF[file] ?? (fontScript === "ja" ? ["palt", "vert", "jis"] : []),
       // The file's name for most; the Hiragino and Noto Sans JP Regular are installed too (`systemFonts`).
       fontPsName: file === "Hiragino.ttc" ? "HiraginoSans-W3" : file.replace(/\.[^.]+$/, ""),
       id: id(),
@@ -314,7 +315,10 @@ function applyRule(r: MockItem[], rule: Rule): MockItem[] {
   if (f.fontFeatures?.length) r = r.filter((i) => f.fontFeatures.some((k) => (i.fontFeatures ?? []).includes(k)));
   if (f.fontChars?.trim()) r = r.filter((i) => [...f.fontChars].every((c) => !c.trim() || mockCovers(i, c)));
   if (f.fontAxes?.length) r = r.filter((i) => f.fontAxes.some((k) => (i.fontAxes ?? []).includes(k)));
-  if (f.fontOpentype?.length) r = r.filter((i) => f.fontOpentype.some((k) => (i.fontOpentype ?? []).includes(k)));
+  if (f.fontOpentype?.length) {
+    const has = (i: MockItem) => (k: string) => (i.fontOpentype ?? []).includes(k);
+    r = r.filter((i) => (f.fontOpentypeAll ? f.fontOpentype.every(has(i)) : f.fontOpentype.some(has(i))));
+  }
   if (f.fontStyles?.length) r = r.filter((i) => f.fontStyles.some((k) => styleKeys(i).includes(k)));
   if (f.exts?.length) r = r.filter((i) => f.exts.map(ext).includes(ext(i.ext)));
   const within = (v: number, min: number | null, max: number | null) =>

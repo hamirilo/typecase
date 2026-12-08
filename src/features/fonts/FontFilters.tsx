@@ -1,11 +1,12 @@
 // The fonts' conditions in the filter row (docs/NAVIGATION.md): writing
-// system, typeface style, weight, features, axes and OpenType features. Within one the values picked
+// system, typeface style, weight, features, axes and OpenType features.
+// OpenType alone can also be "every one of" (a font has several, like tags). Within one the values picked
 // are "any of"; with the other conditions, "all of". The counts are with the
 // other conditions on (`useFacets`).
 // FilterRow supplies the button and menu chrome and renders these: the import
 // cycle is fine because everything is used at render time, not at load.
 import { Fragment } from "react";
-import { Option, Pill, toggled, useFacets, useNotForSystem, type CondProps } from "../../components/FilterRow";
+import { MatchMode, Option, Pill, toggled, useFacets, useNotForSystem, type CondProps } from "../../components/FilterRow";
 import {
   FONT_AXES,
   FONT_CATEGORIES,
@@ -34,6 +35,8 @@ const CONDITIONS: {
   values: { key: string; label: string; names?: string }[];
   /** A note under the menu's values, where what is counted needs saying. */
   note?: string;
+  /** The filter's switch for "every one of" the values picked (else "any of"). */
+  allKey?: "fontOpentypeAll";
 }[] = [
   { key: "fontScripts", label: "言語", values: FONT_SCRIPTS },
   { key: "fontCategories", label: "書体", values: FONT_CATEGORIES },
@@ -45,6 +48,7 @@ const CONDITIONS: {
     key: "fontOpentype",
     label: "OpenType",
     values: FONT_OPENTYPE,
+    allKey: "fontOpentypeAll",
     note: "その機能に切り替えられるフォントです。初めからその字形のフォント（数字がもともと等幅など）は数えません。",
   },
 ];
@@ -122,12 +126,13 @@ export function FontConditions({ cond, locked, onLocked }: CondProps) {
           (c.key === "fontScripts" && view.kind === "fontScript") ||
           (c.key === "fontCategories" && view.kind === "fontCategory");
         const labels = picked.map((k) => c.values.find((v) => v.key === k)?.label ?? k);
+        const all = !!c.allKey && cond.filter[c.allKey] && picked.length > 1;
         return (
           <Fragment key={c.key}>
             {c.key === "fontCategories" && <CharsCondition cond={cond} locked={locked} onLocked={onLocked} />}
             <Pill
               label={c.label}
-              value={labels.join("・")}
+              value={labels.length ? `${labels.join("・")}${all ? "（すべて）" : ""}` : ""}
               disabled={inPlace}
               title={inPlace ? `サイドバーで「${c.label}」の場所を開いているので、ここでは絞り込めません` : undefined}
               locked={locked}
@@ -141,6 +146,8 @@ export function FontConditions({ cond, locked, onLocked }: CondProps) {
                   condition={c}
                   picked={picked}
                   pick={(v) => setFilter({ [c.key]: v } as Partial<Filter>)}
+                  all={c.allKey ? cond.filter[c.allKey] : undefined}
+                  setAll={(on) => c.allKey && setFilter({ [c.allKey]: on })}
                 />
               )}
             </Pill>
@@ -156,11 +163,16 @@ function FontMenu({
   condition,
   picked,
   pick,
+  all,
+  setAll,
 }: {
   open: boolean;
   condition: (typeof CONDITIONS)[number];
   picked: string[];
   pick: (v: string[]) => void;
+  /** Undefined where the condition is always "any of". */
+  all?: boolean;
+  setAll: (all: boolean) => void;
 }) {
   const facets = useFacets(condition.key, open);
   const counts: Record<string, number> | null = facets ? (facets[condition.key] as Facets[FontKey]) : null;
@@ -177,6 +189,7 @@ function FontMenu({
           {v.names && <span className="text-dim">{v.names}</span>}
         </Option>
       ))}
+      {all !== undefined && <MatchMode all={all} set={setAll} />}
       {condition.note && <p className="mt-1 border-t border-line px-2 pt-2 pb-1 text-dim">{condition.note}</p>}
     </>
   );

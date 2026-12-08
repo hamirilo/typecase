@@ -271,8 +271,10 @@ pub struct Filter {
     pub font_features: Vec<String>,
     /// Variable fonts with any of these axes (`fonts::AXES`).
     pub font_axes: Vec<String>,
-    /// Fonts offering any of these OpenType layout features (`fonts::OPENTYPE` keys).
+    /// Fonts offering any of these OpenType layout features (`fonts::OPENTYPE` keys), or with
+    /// `font_opentype_all` every one of them (a font has several, unlike a writing system).
     pub font_opentype: Vec<String>,
+    pub font_opentype_all: bool,
     /// Fonts of families with this many styles (`FONT_STYLES`): "1", "2-3", "4-8", "9+", or
     /// "wide" (the family runs from light to bold).
     pub font_styles: Vec<String>,
@@ -556,7 +558,7 @@ fn push_rule(rule: &Rule, wheres: &mut Vec<String>, args: &mut Vec<Box<dyn ToSql
     }
     if !f.font_opentype.is_empty() {
         let has: Vec<&str> = f.font_opentype.iter().map(|_| FONT_OPENTYPE_WHERE).collect();
-        wheres.push(format!("({})", has.join(" OR ")));
+        wheres.push(format!("({})", has.join(if f.font_opentype_all { " AND " } else { " OR " })));
         args.extend(f.font_opentype.iter().map(|v| Box::new(v.clone()) as Box<dyn ToSql>));
     }
     if !f.font_chars.trim().is_empty() {

@@ -468,7 +468,7 @@ pub const FEATURES: &[&str] = &["mono", "coding", "variable", "italic", "color"]
 /// "other" for any other (a font's own, like a decorative one).
 pub const AXES: &[&str] = &["wght", "wdth", "opsz", "ital", "slnt", "other"];
 /// OpenType layout features a filter can pick, each with the feature tags it stands for:
-/// スモールキャップ, オールドスタイル数字, 等幅数字, 分数, 合字, スワッシュ, スタイルセット
+/// スモールキャップ, オールドスタイル数字, 等幅数字, 分数, 任意の合字, スワッシュ, スタイルセット
 /// (`ss01`–`ss20`, see `opentype_key`), プロポーショナル詰め, 縦書き用の字形, 字形の切り替え (JIS78 / JIS90 ...).
 /// A font is under a key when it offers any of its tags: what it can be switched to, not how
 /// it looks by default (a font whose figures are tabular to begin with has no `tnum`).
@@ -477,7 +477,9 @@ pub const OPENTYPE: &[(&str, &[&str])] = &[
     ("onum", &["onum"]),
     ("tnum", &["tnum"]),
     ("frac", &["frac", "afrc"]),
-    ("liga", &["liga", "dlig", "hlig"]),
+    // Not `liga`: nearly every Latin font has the standard ligatures (fi, fl), so it narrows
+    // nothing. The optional ones (dlig, and historical hlig) are what sets a font apart.
+    ("dlig", &["dlig", "hlig"]),
     ("swsh", &["swsh", "cswh"]),
     ("sset", &[]),
     ("palt", &["palt", "pkna"]),
@@ -1185,12 +1187,13 @@ pub mod tests {
 
     #[test]
     fn opentype_features_are_read_from_both_layout_tables() {
-        let data = layout_font(&["liga", "smcp", "ss03", "ss03", "onum", "vert", "ccmp", " RQD"], &["kern", "palt"]);
+        let data =
+            layout_font(&["liga", "dlig", "smcp", "ss03", "ss03", "onum", "vert", "ccmp", " RQD"], &["kern", "palt"]);
         let font = face_ref(&data, 0).unwrap();
         let tags = feature_tags(&font);
-        assert_eq!(tags, ["ccmp", "kern", "liga", "onum", "palt", "smcp", "ss03", "vert"], "sorted, each once");
-        // In `OPENTYPE` order; `ccmp` and `kern` aren't ones to pick a font by.
-        assert_eq!(opentype_keys(&tags), ["smcp", "onum", "liga", "sset", "palt", "vert"]);
+        assert_eq!(tags, ["ccmp", "dlig", "kern", "liga", "onum", "palt", "smcp", "ss03", "vert"], "sorted, each once");
+        // In `OPENTYPE` order; `ccmp`, `kern` and the standard `liga` aren't ones to pick a font by.
+        assert_eq!(opentype_keys(&tags), ["smcp", "onum", "dlig", "sset", "palt", "vert"]);
         assert_eq!(face_info(&font).opentype, opentype_keys(&tags));
 
         let none = layout_font(&[], &["kern"]);
@@ -1211,6 +1214,8 @@ pub mod tests {
             ("jp90", Some("jis")),
             ("pkna", Some("palt")),
             ("kern", None),
+            ("liga", None),
+            ("hlig", Some("dlig")),
         ] {
             assert_eq!(opentype_key(tag), key, "{tag}");
         }

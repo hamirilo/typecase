@@ -121,7 +121,8 @@ export const FONT_OPENTYPE: { key: string; label: string; names: string }[] = [
   { key: "onum", label: "オールドスタイル数字", names: "onum" },
   { key: "tnum", label: "等幅数字", names: "tnum" },
   { key: "frac", label: "分数", names: "frac" },
-  { key: "liga", label: "合字", names: "liga・dlig" },
+  // Not the standard ligatures (liga): nearly every Latin font has them.
+  { key: "dlig", label: "任意の合字", names: "dlig" },
   { key: "swsh", label: "スワッシュ", names: "swsh" },
   { key: "sset", label: "スタイルセット", names: "ss01〜ss20" },
   { key: "palt", label: "プロポーショナル詰め", names: "palt" },
@@ -229,8 +230,9 @@ export interface Filter {
   /** Variable fonts with any of these axes / fonts of families this size. */
   fontAxes: string[];
   fontStyles: string[];
-  /** Fonts offering any of these OpenType layout features (FONT_OPENTYPE keys). */
+  /** Fonts offering any of these OpenType layout features (FONT_OPENTYPE keys), or every one with `fontOpentypeAll`. */
   fontOpentype: string[];
+  fontOpentypeAll: boolean;
   /** Fonts that map every one of these characters ("" = no restriction; spaces don't count). */
   fontChars: string;
   exts: string[];
@@ -250,6 +252,7 @@ export const EMPTY_FILTER: Filter = {
   fontAxes: [],
   fontStyles: [],
   fontOpentype: [],
+  fontOpentypeAll: false,
   fontChars: "",
   exts: [],
   importedAfter: null,
